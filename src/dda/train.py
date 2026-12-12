@@ -30,6 +30,8 @@ def make_datamodule(cfg: DictConfig, data_pct: float) -> XbdDamageDataModule:
         pin_memory=cfg.pin_memory,
         persistent_workers=cfg.persistent_workers,
         seed=cfg.seed,
+        val_split=cfg.val_split,
+        test_split=cfg.test_split,
     )
 
 

@@ -83,6 +83,9 @@ class TrainConfig:
     test_events: tuple[str, ...] = ("palu-tsunami", "joplin-tornado")
     # When val_events is empty, fall back to an in-distribution random split of this fraction.
     val_frac: float = 0.1
+    # Named dataset splits, such as xBD's `hold` and `test`; val_split takes test_split and no event lists.
+    val_split: str | None = None
+    test_split: str | None = None
 
     batch_size: int = 4
     eval_batch_size: int = 4

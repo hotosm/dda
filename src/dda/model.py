@@ -169,6 +169,7 @@ class DinoV3DamageLit(LightningModule):
         onecycle_final_div_factor: float = 1e4,
         ckpt_path: str | Path | None = None,
         backbone_key: str = "terratorch_dinov3_vitl16",
+        encoder_file: str | None = None,
     ):
         super().__init__()
         self.save_hyperparameters(ignore=["ckpt_path"])
@@ -302,4 +303,15 @@ def build_model(cfg) -> DinoV3DamageLit:
         onecycle_div_factor=cfg.onecycle_div_factor,
         onecycle_final_div_factor=cfg.onecycle_final_div_factor,
         backbone_key=cfg.backbone,
+        encoder_file=cfg.hf_ckpt_file,
+    )
+
+
+def load_damage_checkpoint(checkpoint: str | Path, cfg, device: str) -> DinoV3DamageLit:
+    """The model of `checkpoint` on the encoder its hparams name, or on `cfg.hf_ckpt_file` for older ones."""
+    # weights_only=False: our own checkpoint, whose hparams carry non-tensor config objects.
+    hparams = torch.load(checkpoint, map_location="cpu", weights_only=False, mmap=True)["hyper_parameters"]
+    encoder = _download_ckpt(cfg.hf_ckpt_repo, hparams.get("encoder_file") or cfg.hf_ckpt_file)
+    return DinoV3DamageLit.load_from_checkpoint(
+        str(checkpoint), map_location=device, ckpt_path=encoder, weights_only=False
     )
