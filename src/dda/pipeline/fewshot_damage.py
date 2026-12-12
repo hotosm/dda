@@ -10,7 +10,6 @@ import lightning.pytorch as pl
 import numpy as np
 import rasterio
 import torch
-from huggingface_hub import hf_hub_download
 from lightning.pytorch.callbacks import EarlyStopping, ModelCheckpoint
 from lightning.pytorch.loggers import CSVLogger
 from rasterio.features import rasterize
@@ -22,7 +21,7 @@ from torch.utils.data import DataLoader, Dataset
 from dda.config import DINOV3_MEAN, DINOV3_STD, load_config, normalize_damage_value
 from dda.infer import resolve_ckpt
 from dda.losses import IGNORE_INDEX
-from dda.model import DinoV3DamageLit
+from dda.model import DinoV3DamageLit, load_damage_checkpoint
 from dda.pipeline.hub_utils import enable_offline_torch_hub_fallback
 
 log = logging.getLogger(__name__)
@@ -180,12 +179,9 @@ def _apply_strict_head_freeze(model: DinoV3DamageLit) -> tuple[int, int]:
 def _load_damage_model(cfg, ckpt: Path | None) -> DinoV3DamageLit:
     """The damage model from `ckpt`, or the pinned pretrained checkpoint, with its frozen encoder."""
     enable_offline_torch_hub_fallback()
-    encoder_ckpt = hf_hub_download(repo_id=cfg.hf_ckpt_repo, filename=cfg.hf_ckpt_file)
     pretrained_ckpt = str(ckpt) if ckpt else resolve_ckpt(cfg, None)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    return DinoV3DamageLit.load_from_checkpoint(
-        pretrained_ckpt, map_location=device, ckpt_path=encoder_ckpt, weights_only=False
-    )
+    return load_damage_checkpoint(pretrained_ckpt, cfg, device)
 
 
 def evaluate_damage_windows(

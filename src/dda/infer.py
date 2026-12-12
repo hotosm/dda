@@ -7,11 +7,10 @@ from typing import cast
 import geopandas as gpd
 import numpy as np
 import torch
-from huggingface_hub import hf_hub_download
 
 from dda.config import DINOV3_MEAN, DINOV3_STD, N_DAMAGE_CLASSES
 from dda.hf_utils import resolve_sha_pinned_ckpt
-from dda.model import DinoV3DamageLit
+from dda.model import DinoV3DamageLit, load_damage_checkpoint
 from dda.pool import assign_damage, mark_uncovered_as_no_data
 from dda.tiling import blend_window, gaussian_kernel, imaged_mask, pad_tile, read_aligned_pair, window_origins
 
@@ -35,11 +34,7 @@ def resolve_ckpt(cfg, ckpt_path: str | Path | None = None) -> str:
 
 
 def load_model(ckpt_path: str | Path, cfg, device: str = "cuda") -> DinoV3DamageLit:
-    encoder_ckpt = hf_hub_download(repo_id=cfg.hf_ckpt_repo, filename=cfg.hf_ckpt_file)
-    # weights_only=False: our own checkpoint, whose hparams carry non-tensor config objects.
-    model = DinoV3DamageLit.load_from_checkpoint(
-        str(ckpt_path), map_location=device, ckpt_path=encoder_ckpt, weights_only=False
-    )
+    model = load_damage_checkpoint(ckpt_path, cfg, device)
     model.eval()
     if INFER_COMPILE and device.startswith("cuda"):
         # `reduce-overhead` uses CUDA Graphs; pair with padded fixed-size batches in

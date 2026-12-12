@@ -58,8 +58,16 @@ class XbdDamageDataModule(LightningDataModule):
         pin_memory: bool,
         persistent_workers: bool,
         seed: int,
+        val_split: str | None = None,
+        test_split: str | None = None,
     ) -> None:
         super().__init__()
+        if val_split and val_events:
+            raise ValueError("val_split and val_events are exclusive")
+        if test_split and test_events:
+            raise ValueError("test_split and test_events are exclusive")
+        if val_split and test_events:
+            raise ValueError("val_split trains on the whole pool; set test_split instead of test_events")
         self.repo_id = repo_id
         self.dataset_splits = dataset_splits
         self.img_size = img_size
@@ -80,6 +88,8 @@ class XbdDamageDataModule(LightningDataModule):
         self.pin_memory = pin_memory
         self.persistent_workers = persistent_workers and num_workers > 0
         self.seed = seed
+        self.val_split = val_split
+        self.test_split = test_split
 
     def _load_pool(self) -> Dataset:
         parts = [load_dataset(self.repo_id, split=s) for s in self.dataset_splits]
@@ -103,7 +113,10 @@ class XbdDamageDataModule(LightningDataModule):
         self._eval_tf = _build_transforms(self.img_size, train=False)
         pool = self._load_pool()
 
-        if self.val_events:
+        if self.val_split:
+            train, val = pool, load_dataset(self.repo_id, split=self.val_split)
+            val_desc = f"split={self.val_split}"
+        elif self.val_events:
             train, val = self._split(pool, "train"), self._split(pool, "val")
             val_desc = f"events={sorted(self.val_events)}"
         else:
@@ -122,7 +135,10 @@ class XbdDamageDataModule(LightningDataModule):
             self.val_ds = val
             log.info("val tiles=%d (%s)", len(val), val_desc)
         if stage in (None, "test"):
-            self.test_ds = self._split(pool, "test") if self.test_events else val
+            if self.test_split:
+                self.test_ds = load_dataset(self.repo_id, split=self.test_split)
+            else:
+                self.test_ds = self._split(pool, "test") if self.test_events else val
 
     def _estimate_class_weights(self, ds: Dataset, cap: int = 400) -> list[float]:
         counts = np.zeros(N_DAMAGE_CLASSES, dtype=np.float64)

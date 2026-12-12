@@ -1,0 +1,34 @@
+run_name: dda_vits16
+dataset_repo: kshitijrajsharma/xview2-xbd
+dataset_splits:
+  - train
+  - tier3
+val_split: hold
+test_split: test
+val_events: []
+test_events: []
+
+backbone: terratorch_dinov3_vits16
+hf_ckpt_file: dinov3_vits16_pretrain_lvd1689m-08c60483.pth
+seg_out_indices: [2, 5, 8, 11]
+embed_dim: 384
+decoder_channels: 256
+unfreeze_last_n: 0
+
+img_size: 512
+use_pre: true
+modality_dropout: 0.3
+augment_photometric: true
+radiometric_normalize: false
+
+batch_size: 8
+eval_batch_size: 8
+num_workers: 8
+
+lr: 1.0e-3
+weight_decay: 1.0e-3
+max_epochs: 35
+early_stop_patience: 8
+loc_loss_weight: 0.3
+dmg_loss_weight: 1.0
+class_weights: [0.3198342937264389, 3.1176418730772504, 3.627988340255128, 3.610227664752446]

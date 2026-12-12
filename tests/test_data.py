@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import torch
 from PIL import Image as PILImage
 
@@ -7,7 +8,7 @@ from dda.data import _build_transforms
 from dda.losses import IGNORE_INDEX
 
 
-def _datamodule():
+def _datamodule(**splits):
     from dda.data import XbdDamageDataModule
 
     dm = XbdDamageDataModule(
@@ -16,8 +17,8 @@ def _datamodule():
         img_size=256,
         use_pre=True,
         augment_photometric=False,
-        val_events=(),
-        test_events=(),
+        val_events=splits.pop("val_events", ()),
+        test_events=splits.pop("test_events", ()),
         val_frac=0.0,
         data_pct=100.0,
         batch_size=2,
@@ -26,6 +27,7 @@ def _datamodule():
         pin_memory=False,
         persistent_workers=False,
         seed=0,
+        **splits,
     )
     dm._train_tf = _build_transforms(256, train=True)
     dm._eval_tf = _build_transforms(256, train=False)
@@ -73,3 +75,16 @@ def test_post_only_collate_has_no_pre():
     dm.use_pre = False
     batch = dm._collate([_example()], train=False)
     assert "pre" not in batch
+
+
+@pytest.mark.parametrize(
+    "splits",
+    [
+        {"val_split": "hold", "val_events": ("mexico-earthquake",)},
+        {"test_split": "test", "test_events": ("palu-tsunami",)},
+        {"val_split": "hold", "test_events": ("palu-tsunami",)},
+    ],
+)
+def test_named_splits_refuse_event_lists(splits):
+    with pytest.raises(ValueError):
+        _datamodule(**splits)
