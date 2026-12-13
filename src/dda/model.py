@@ -233,7 +233,6 @@ class DinoV3DamageLit(LightningModule):
         per_class = self.val_dmg_f1.compute()  # ty: ignore[missing-argument]
         scores = damage_scores(per_class, _scored_classes(self.val_dmg_f1))
         loc_iou = self.val_loc_iou.compute()  # ty: ignore[missing-argument]
-        # Macro is the checkpoint metric.
         for name, value in scores.items():
             self.log(f"val/{name}", value, prog_bar=True)
         self.log("val/loc_iou", loc_iou, prog_bar=True)

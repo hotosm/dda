@@ -207,7 +207,8 @@ def test_windows_reject_chips_that_do_not_tile_the_model_window(tmp_path):
 
 
 @pytest.mark.slow
-def test_windows_fine_tune_and_evaluate_with_the_damage_model(tmp_path):
+@pytest.mark.parametrize("monitor", ["dmg_macro_f1", "destroyed_f1"])
+def test_windows_fine_tune_and_evaluate_with_the_damage_model(tmp_path, monitor):
     """Real fit on chip windows; downloads the damage checkpoint and the encoder."""
     from dda.pipeline.fewshot_damage import evaluate_damage_windows, fit_damage_windows
 
@@ -221,10 +222,15 @@ def test_windows_fine_tune_and_evaluate_with_the_damage_model(tmp_path):
     windows = windows_from_chips(tmp_path / "post", tmp_path / "pre", _labels(rows), names, CFG)
     assert len(windows) == 8
 
-    result = fit_damage_windows(windows[:4], windows[4:], tmp_path / "out", epochs=1, batch_size=2)
+    result = fit_damage_windows(
+        windows[:4], windows[4:], tmp_path / "out", epochs=1, batch_size=2, monitor=monitor
+    )
     metrics = evaluate_damage_windows(windows[4:], result.best_ckpt)
+    base_metrics = evaluate_damage_windows(windows[4:], None)
 
     assert result.best_ckpt.exists()
+    assert result.finetuned_score == pytest.approx(metrics[monitor], abs=0.01)
+    assert result.pretrained_score == pytest.approx(base_metrics[monitor], abs=1e-4)
     assert set(metrics) == {"dmg_macro_f1", "dmg_f1", "destroyed_f1", "loc_iou"}
     assert all(0.0 <= value <= 1.0 for value in metrics.values())
 

@@ -34,8 +34,9 @@ MIN_PRE_COVERAGE_PCT = 90
 class FewshotDamageResult:
     n_train: int
     n_val: int
-    pretrained_macro_f1: float
-    finetuned_macro_f1: float
+    monitor: str
+    pretrained_score: float
+    finetuned_score: float
     delta: float
     best_ckpt: Path
     output_dir: Path
@@ -45,8 +46,9 @@ class FewshotDamageResult:
         return {
             "n_train": self.n_train,
             "n_val": self.n_val,
-            "pretrained_macro_f1": self.pretrained_macro_f1,
-            "finetuned_macro_f1": self.finetuned_macro_f1,
+            "monitor": self.monitor,
+            "pretrained_score": self.pretrained_score,
+            "finetuned_score": self.finetuned_score,
             "delta": self.delta,
             "best_ckpt": str(self.best_ckpt),
             "output_dir": str(self.output_dir),
@@ -276,9 +278,11 @@ def fit_damage_windows(
     batch_size: int = 2,
     strict_head: bool = True,
     seed: int = 42,
+    monitor: str = "dmg_macro_f1",
 ) -> FewshotDamageResult:
     """Fit on caller-split windows: `post` and `pre` are (3, H, W) uint8, `damage` is (H, W) uint8
-    with 0 for background and xBD codes 1..4 inside buildings."""
+    with 0 for background and xBD codes 1..4 inside buildings. The validation `monitor` score picks
+    the checkpoint, stops training and gives `delta` against the pretrained checkpoint."""
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     pl.seed_everything(seed, workers=True)
@@ -323,18 +327,18 @@ def fit_damage_windows(
         inference_mode=False,
     )
     pre_metrics = baseline_trainer.validate(model, dataloaders=val_loader, verbose=False)[0]
-    pre_macro_f1 = float(pre_metrics.get("val/dmg_macro_f1", 0.0))
+    pre_score = float(pre_metrics[f"val/{monitor}"])
 
     ckpt_cb = ModelCheckpoint(
         dirpath=out_dir / "ckpts",
-        filename="ft-{epoch:02d}-{val/dmg_macro_f1:.4f}",
-        monitor="val/dmg_macro_f1",
+        filename=f"ft-{{epoch:02d}}-{{val/{monitor}:.4f}}",
+        monitor=f"val/{monitor}",
         mode="max",
         save_top_k=1,
         save_last=False,
         auto_insert_metric_name=False,
     )
-    early = EarlyStopping(monitor="val/dmg_macro_f1", mode="max", patience=patience)
+    early = EarlyStopping(monitor=f"val/{monitor}", mode="max", patience=patience)
     trainer = pl.Trainer(
         max_epochs=epochs,
         precision="32" if not torch.cuda.is_available() else cfg.precision,
@@ -348,21 +352,23 @@ def fit_damage_windows(
         inference_mode=False,
     )
     trainer.fit(model, train_dataloaders=train_loader, val_dataloaders=val_loader)
-    post_macro_f1 = float(ckpt_cb.best_model_score) if ckpt_cb.best_model_score is not None else float("nan")
-    delta = post_macro_f1 - pre_macro_f1
+    post_score = float(ckpt_cb.best_model_score) if ckpt_cb.best_model_score is not None else float("nan")
+    delta = post_score - pre_score
     if delta < 0:
         log.warning(
-            "fewshot damage: val macro-F1 regressed by %.4f (pre=%.4f, post=%.4f). "
+            "fewshot damage: val %s regressed by %.4f (pre=%.4f, post=%.4f). "
             "Overfit signal: prefer the pretrained checkpoint over this fine-tuned one.",
+            monitor,
             delta,
-            pre_macro_f1,
-            post_macro_f1,
+            pre_score,
+            post_score,
         )
     return FewshotDamageResult(
         n_train=len(train_ds),
         n_val=len(val_ds),
-        pretrained_macro_f1=pre_macro_f1,
-        finetuned_macro_f1=post_macro_f1,
+        monitor=monitor,
+        pretrained_score=pre_score,
+        finetuned_score=post_score,
         delta=delta,
         best_ckpt=Path(ckpt_cb.best_model_path),
         output_dir=out_dir,
