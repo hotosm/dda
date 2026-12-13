@@ -282,7 +282,8 @@ def fit_damage_windows(
 ) -> FewshotDamageResult:
     """Fit on caller-split windows: `post` and `pre` are (3, H, W) uint8, `damage` is (H, W) uint8
     with 0 for background and xBD codes 1..4 inside buildings. The validation `monitor` score picks
-    the checkpoint, stops training and gives `delta` against the pretrained checkpoint."""
+    the checkpoint and stops training; `delta` compares the best and pretrained checkpoints, both scored
+    at full precision."""
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     pl.seed_everything(seed, workers=True)
@@ -352,7 +353,10 @@ def fit_damage_windows(
         inference_mode=False,
     )
     trainer.fit(model, train_dataloaders=train_loader, val_dataloaders=val_loader)
-    post_score = float(ckpt_cb.best_model_score) if ckpt_cb.best_model_score is not None else float("nan")
+    post_metrics = baseline_trainer.validate(
+        model, dataloaders=val_loader, ckpt_path=ckpt_cb.best_model_path, verbose=False
+    )[0]
+    post_score = float(post_metrics[f"val/{monitor}"])
     delta = post_score - pre_score
     if delta < 0:
         log.warning(
