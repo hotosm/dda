@@ -229,7 +229,7 @@ def test_windows_fine_tune_and_evaluate_with_the_damage_model(tmp_path, monitor)
     base_metrics = evaluate_damage_windows(windows[4:], None)
 
     assert result.best_ckpt.exists()
-    assert result.finetuned_score == pytest.approx(metrics[monitor], abs=0.01)
+    assert result.finetuned_score == pytest.approx(metrics[monitor], abs=1e-4)
     assert result.pretrained_score == pytest.approx(base_metrics[monitor], abs=1e-4)
     assert set(metrics) == {"dmg_macro_f1", "dmg_f1", "destroyed_f1", "loc_iou"}
     assert all(0.0 <= value <= 1.0 for value in metrics.values())
