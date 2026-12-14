@@ -225,3 +225,15 @@ def test_sliding_window_of_a_pointwise_model_equals_one_full_image_pass(tmp_path
         logits = net(normalize(post), normalize(pre))[1][0]
     expected = torch.softmax(logits / temperature, dim=0).numpy()
     np.testing.assert_allclose(actual, expected, atol=1e-5)
+
+
+def test_predict_damage_onnx_without_pre_uses_post_as_pre(tmp_path):
+    rasters = _write_pair(tmp_path)
+    torch.manual_seed(0)
+    session = _export(_PairConv().eval(), CFG.tile_window, str(tmp_path / "pair.onnx"))
+
+    actual = predict_damage_onnx(session, rasters["post"], None, BUILDINGS, CFG)
+
+    expected = predict_damage_onnx(session, rasters["post"], rasters["post"], BUILDINGS, CFG)
+    assert list(actual["damage_class"]) == list(expected["damage_class"])
+    np.testing.assert_allclose(actual["damage_confidence"], expected["damage_confidence"], atol=1e-6)

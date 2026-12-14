@@ -126,11 +126,12 @@ mosaic bounds, or pulls them from OpenStreetMap with `cfg.osm_tag_families` when
 
 `dda.onnx_infer.predict_damage_onnx(session, post_raster, pre_raster, buildings, cfg)` takes an
 `onnxruntime.InferenceSession` over the `dda export` file and `cfg` from
-`dda.config.load_config(None)`. It requires a pre raster and returns the buildings in the post
-raster's CRS with `damage_class`, `damage` and `damage_confidence` columns.
+`dda.config.load_config(None)`. `pre_raster` may be `None`; post then stands in for pre. It returns
+the buildings in the post raster's CRS with `damage_class`, `damage` and `damage_confidence` columns.
 
 `dda predict`, `dda serve` and `predict_damage_onnx` mark buildings with less than 90% imaged
-pixels as no-data: pre and post, or post alone when `dda predict` runs with `--pre-raster` omitted.
+pixels as no-data: pre and post, or post alone when `dda predict` runs with `--pre-raster` omitted or
+`predict_damage_onnx` gets no pre raster.
 Importing `dda.onnx_infer` or `dda.pipeline.chip_windows` leaves torch, lightning and terratorch
 unloaded.
 

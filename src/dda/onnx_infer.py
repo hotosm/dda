@@ -45,16 +45,16 @@ def sliding_window_prob_onnx(
 def predict_damage_onnx(
     session: ort.InferenceSession,
     post_raster: str | Path,
-    pre_raster: str | Path,
+    pre_raster: str | Path | None,
     buildings: gpd.GeoDataFrame,
     cfg,
 ) -> gpd.GeoDataFrame:
-    """Damage class and confidence per building; buildings under `MIN_COVERAGE_FRACTION` of pre and post
-    imagery are no-data."""
+    """Damage class and confidence per building; buildings under `MIN_COVERAGE_FRACTION` of post imagery,
+    and of pre when given, are no-data. Without a pre raster, post stands in for pre, as in training."""
     post, pre, transform, crs = read_aligned_pair(cfg, post_raster, pre_raster)
-    if pre is None:
-        raise ValueError("predict_damage_onnx needs a pre-event raster")
-    prob = sliding_window_prob_onnx(session, post, pre, cfg.tile_window, cfg.tile_stride, cfg.temperature)
+    prob = sliding_window_prob_onnx(
+        session, post, post if pre is None else pre, cfg.tile_window, cfg.tile_stride, cfg.temperature
+    )
     scored = assign_damage(
         prob, transform, crs, buildings, pool_op=cfg.pool_op, percentile=cfg.pool_percentile
     )

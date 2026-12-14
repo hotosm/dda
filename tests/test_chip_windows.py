@@ -144,6 +144,20 @@ def test_area_inputs_require_pre_chips(tmp_path):
         area_inputs(tmp_path / "post", tmp_path / "pre", None, tmp_path / "work", CFG)
 
 
+def test_area_inputs_without_pre_chips_return_no_pre_mosaic(tmp_path):
+    _write_chip(tmp_path / "post", X, Y, seed=1)
+    buildings_path = tmp_path / "buildings.geojson"
+    _labels([(_tile_center_square(X, Y), "inside")]).to_file(buildings_path, driver="GeoJSON")
+
+    post_raster, pre_raster, buildings = area_inputs(
+        tmp_path / "post", None, str(buildings_path), tmp_path / "work", CFG
+    )
+
+    assert pre_raster is None
+    assert post_raster.exists()
+    assert list(buildings["damage"]) == ["inside"]
+
+
 def test_area_inputs_clip_buildings_stored_in_a_projected_crs(tmp_path):
     _area_chips(tmp_path)
     west, south, _, _ = mercantile.bounds(X, Y, ZOOM)
