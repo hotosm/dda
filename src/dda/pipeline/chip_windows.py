@@ -88,14 +88,15 @@ def _read_block(
 
 
 def area_inputs(
-    post_chips_dir: Path, pre_chips_dir: Path, buildings_uri: str | None, work_dir: Path, cfg
-) -> tuple[Path, Path, gpd.GeoDataFrame]:
-    """Post and pre mosaics of the chips, and the footprints over the post mosaic from `buildings_uri`,
-    or from OpenStreetMap with `cfg.osm_tag_families` when it is None."""
+    post_chips_dir: Path, pre_chips_dir: Path | None, buildings_uri: str | None, work_dir: Path, cfg
+) -> tuple[Path, Path | None, gpd.GeoDataFrame]:
+    """Post mosaic of the chips, the pre mosaic or None when `pre_chips_dir` is None, and the footprints
+    over the post mosaic from `buildings_uri`, or from OpenStreetMap with `cfg.osm_tag_families` when it is
+    None."""
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     post_raster = _mosaic_chips(post_chips_dir, work_dir / "post.tif")
-    pre_raster = _mosaic_chips(pre_chips_dir, work_dir / "pre.tif")
+    pre_raster = None if pre_chips_dir is None else _mosaic_chips(pre_chips_dir, work_dir / "pre.tif")
     with rasterio.open(post_raster) as src:
         bounds = transform_bounds(src.crs, "EPSG:4326", *src.bounds)
     aoi = work_dir / "aoi.geojson"
