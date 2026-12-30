@@ -36,6 +36,23 @@ def damage_scores(per_class_f1: torch.Tensor, scored: torch.Tensor) -> dict[str,
     return {"dmg_macro_f1": kept.mean(), "dmg_f1": _harmonic_mean(kept), "destroyed_f1": destroyed}
 
 
+def update_damage_metrics(
+    loc_iou: BinaryJaccardIndex,
+    dmg_f1: MulticlassF1Score,
+    loc_logit: torch.Tensor,
+    dmg_logits: torch.Tensor,
+    batch: dict[str, torch.Tensor],
+) -> None:
+    """Add the localization and damage pixels of `batch` to the metrics, as validation and test count them."""
+    loc_pred = (torch.sigmoid(loc_logit) > 0.5).int()
+    loc_iou.update(loc_pred, batch["build_mask"].int())  # ty: ignore[invalid-argument-type]
+    damage = batch["damage"].long()
+    valid = damage != IGNORE_INDEX
+    if valid.any():
+        preds = dmg_logits.argmax(dim=1)
+        dmg_f1.update(preds[valid], damage[valid])  # ty: ignore[invalid-argument-type]
+
+
 def _scored_classes(f1: MulticlassF1Score) -> torch.Tensor:
     return (f1.tp + f1.fp + f1.fn) > 0  # ty: ignore[unsupported-operator]
 
@@ -216,13 +233,7 @@ class DinoV3DamageLit(LightningModule):
     def validation_step(self, batch, batch_idx):
         loss, loc_logit, dmg_logits = self._step(batch)
         self.log("val/loss", loss, prog_bar=True, on_epoch=True)
-        loc_pred = (torch.sigmoid(loc_logit) > 0.5).int()
-        self.val_loc_iou.update(loc_pred, batch["build_mask"].int())  # ty: ignore[invalid-argument-type]
-        damage = batch["damage"].long()
-        valid = damage != IGNORE_INDEX
-        if valid.any():
-            preds = dmg_logits.argmax(dim=1)
-            self.val_dmg_f1.update(preds[valid], damage[valid])  # ty: ignore[invalid-argument-type]
+        update_damage_metrics(self.val_loc_iou, self.val_dmg_f1, loc_logit, dmg_logits, batch)
 
     def on_validation_epoch_end(self):
         # Lightning's two-batch sanity check can hold no building pixel, which damage_scores rejects.
@@ -250,13 +261,7 @@ class DinoV3DamageLit(LightningModule):
 
     def test_step(self, batch, batch_idx):
         _, loc_logit, dmg_logits = self._step(batch)
-        loc_pred = (torch.sigmoid(loc_logit) > 0.5).int()
-        self.test_loc_iou.update(loc_pred, batch["build_mask"].int())  # ty: ignore[invalid-argument-type]
-        damage = batch["damage"].long()
-        valid = damage != IGNORE_INDEX
-        if valid.any():
-            preds = dmg_logits.argmax(dim=1)
-            self.test_dmg_f1.update(preds[valid], damage[valid])  # ty: ignore[invalid-argument-type]
+        update_damage_metrics(self.test_loc_iou, self.test_dmg_f1, loc_logit, dmg_logits, batch)
 
     def on_test_epoch_end(self):
         per_class = self.test_dmg_f1.compute()  # ty: ignore[missing-argument]

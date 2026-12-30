@@ -249,3 +249,59 @@ def test_fit_damage_windows_rejects_a_single_validation_window(tmp_path):
     }
     with pytest.raises(RuntimeError, match="at least 2 train"):
         fd.fit_damage_windows([window, window], [window], tmp_path)
+
+
+def test_damage_window_counts_summed_give_the_pooled_metrics(monkeypatch):
+    import torch
+    from torch.utils.data import DataLoader
+    from torchmetrics.classification import BinaryJaccardIndex, MulticlassF1Score
+
+    from dda.model import _scored_classes, damage_scores
+
+    def outputs(batch):
+        post, pre = batch["post"], batch["pre"]
+        # Major damage scores far below the others, so it is never predicted, and never labelled below.
+        return post[:, 0], torch.stack([post[:, 0], post[:, 1], post[:, 2] - 100, pre[:, 0]], dim=1)
+
+    class Model:
+        device = torch.device("cpu")
+
+        def eval(self):
+            return self
+
+        def _step(self, batch):
+            return torch.zeros(()), *outputs(batch)
+
+    monkeypatch.setattr(fd, "_load_damage_model", lambda _config, _ckpt: Model())
+    rng = np.random.default_rng(0)
+    windows = [
+        {
+            "post": rng.integers(0, 256, (3, 16, 16), dtype=np.uint8),
+            "pre": rng.integers(0, 256, (3, 16, 16), dtype=np.uint8),
+            "damage": rng.choice([0, 1, 2, 4], (16, 16)).astype(np.uint8),
+        }
+        for _ in range(5)
+    ]
+    counts = fd.damage_window_counts(windows, batch_size=2)
+
+    loc_iou, f1 = BinaryJaccardIndex(), MulticlassF1Score(num_classes=4, average=None)
+    for batch in DataLoader(fd._ChipDataset(windows), batch_size=3):
+        loc_logit, dmg_logits = outputs(batch)
+        loc_iou.update((torch.sigmoid(loc_logit) > 0.5).int(), batch["build_mask"].int())  # ty: ignore[invalid-argument-type]
+        valid = batch["damage"] != -100
+        f1.update(dmg_logits.argmax(dim=1)[valid], batch["damage"][valid])
+    pooled = damage_scores(f1.compute(), _scored_classes(f1))  # ty: ignore[missing-argument]
+    summed = {key: sum(window[key] for window in counts) for key in counts[0]}
+    assert len(counts) == len(windows)
+    assert not bool(_scored_classes(f1)[2])
+    assert fd.damage_scores_from_counts(summed) == {
+        **{name: float(value) for name, value in pooled.items()},
+        "loc_iou": float(loc_iou.compute()),  # ty: ignore[missing-argument]
+    }
+
+
+def test_damage_scores_from_counts_reject_counts_without_a_building_pixel():
+    counts = {f"{kind}_{grade}": 0 for kind in ("tp", "fp", "fn") for grade in range(4)}
+
+    with pytest.raises(ValueError, match="no labelled or predicted building pixel"):
+        fd.damage_scores_from_counts({**counts, "loc_tp": 0, "loc_fp": 0, "loc_fn": 0})

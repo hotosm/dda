@@ -2,6 +2,7 @@
 freezes decoder + pyramid + fusion; only the two classifier heads train."""
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,11 +18,12 @@ from rasterio.vrt import WarpedVRT
 from rasterio.warp import Resampling
 from rasterio.windows import Window
 from torch.utils.data import DataLoader, Dataset
+from torchmetrics.classification import BinaryJaccardIndex, MulticlassF1Score
 
-from dda.config import DINOV3_MEAN, DINOV3_STD, load_config, normalize_damage_value
+from dda.config import DINOV3_MEAN, DINOV3_STD, N_DAMAGE_CLASSES, load_config, normalize_damage_value
 from dda.infer import resolve_ckpt
 from dda.losses import IGNORE_INDEX
-from dda.model import DinoV3DamageLit, load_damage_checkpoint
+from dda.model import DinoV3DamageLit, damage_scores, load_damage_checkpoint, update_damage_metrics
 from dda.pipeline.hub_utils import enable_offline_torch_hub_fallback
 
 log = logging.getLogger(__name__)
@@ -205,6 +207,54 @@ def evaluate_damage_windows(
     metrics = trainer.validate(model, dataloaders=loader, verbose=False)[0]
     return {
         name: float(metrics[f"val/{name}"]) for name in ("dmg_macro_f1", "dmg_f1", "destroyed_f1", "loc_iou")
+    }
+
+
+def damage_window_counts(
+    windows: list[dict[str, Any]], ckpt: Path | None = None, batch_size: int = 2
+) -> list[dict[str, int]]:
+    """Per window, the pixel counts `evaluate_damage_windows` scores; sum for `damage_scores_from_counts`."""
+    model = _load_damage_model(load_config(None), ckpt).eval()
+    loc_iou = BinaryJaccardIndex().to(model.device)
+    dmg_f1 = MulticlassF1Score(num_classes=N_DAMAGE_CLASSES, average=None).to(model.device)
+    counts = []
+    loader = DataLoader(_ChipDataset(windows), batch_size=min(batch_size, len(windows)), num_workers=0)
+    with torch.no_grad():
+        for loaded in loader:
+            batch = {key: value.to(model.device) for key, value in loaded.items()}
+            _, loc_logit, dmg_logits = model._step(batch)
+            for i in range(len(loc_logit)):
+                loc_iou.reset()
+                dmg_f1.reset()
+                window = {key: value[i : i + 1] for key, value in batch.items()}
+                update_damage_metrics(loc_iou, dmg_f1, loc_logit[i : i + 1], dmg_logits[i : i + 1], window)
+                confmat = loc_iou.confmat.tolist()  # rows are labels, columns predictions
+                found = {"loc_tp": confmat[1][1], "loc_fp": confmat[0][1], "loc_fn": confmat[1][0]}
+                for kind in ("tp", "fp", "fn"):
+                    found |= {f"{kind}_{grade}": n for grade, n in enumerate(getattr(dmg_f1, kind).tolist())}
+                counts.append(found)
+    return counts
+
+
+def damage_scores_from_counts(counts: Mapping[str, float]) -> dict[str, float]:
+    """`evaluate_damage_windows` scores from summed `damage_window_counts`; ValueError without buildings."""
+
+    def safe_divide(num: torch.Tensor, denom: torch.Tensor) -> torch.Tensor:
+        return torch.where(denom != 0, num / denom, torch.zeros(()))
+
+    tp, fp, fn = (
+        torch.tensor([int(counts[f"{kind}_{grade}"]) for grade in range(N_DAMAGE_CLASSES)])
+        for kind in ("tp", "fp", "fn")
+    )
+    # torchmetrics' float32 F1 and IoU arithmetic, 0 on an empty denominator.
+    per_class = safe_divide(2.0 * tp, 2.0 * tp + 1.0 * fn + fp)
+    loc_tp, loc_fp, loc_fn = (
+        torch.tensor(int(counts[key])).float() for key in ("loc_tp", "loc_fp", "loc_fn")
+    )
+    scores = damage_scores(per_class, (tp + fp + fn) > 0)
+    return {
+        **{name: float(value) for name, value in scores.items()},
+        "loc_iou": float(safe_divide(loc_tp, loc_fp + loc_fn + loc_tp)),
     }
 
 
